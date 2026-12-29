@@ -1,0 +1,40 @@
+- insert:
+    - id: dsh-autofix
+      name: 'dsh-autofix'
+      config:
+        intervalMinutes: 120
+        autoConfirmLow: true
+        autoConfirmContainment: true
+        watch: true
+        watchMinIntervalMinutes: 10
+        debounceMs: 3000
+        deep: false
+        planTtlHours: 48
+        llm:
+          enabled: true
+          autoConfirm: true
+          minConfidence: 0.85
+          timeoutMs: 120000
+          maxTokens: 4096
+          maxEvidenceChars: 24000
+          cacheMinutes: 150
+          maxCallsPerHour: 4
+          maxCallsPerDay: 40
+          maxTokensPerHour: 150000
+          maxTokensPerDay: 600000
+          failureBackoffMinutes: 15
+          agentRepair: true
+          agentRepairMaxFileBytes: 262144
+        runtime:
+          enabled: true
+          windowMinutes: 30
+          toolErrorThreshold: 3
+          requestErrorThreshold: 3
+          debounceMs: 8000
+          minIntervalMinutes: 15
+        # 宿主安装树平面：只读扫描安装目录（runtime payload / plugin-manager 操作日志 / profile 依赖落盘）
+        # probes 是可扩展的检查项清单（path-exists / json-field / exec），新增检查只改配置不改代码
+        host:
+          enabled: true
+          managerLogLimit: 12
+          probes: []
