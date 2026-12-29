@@ -1141,6 +1141,42 @@ await checkAsync('host plane: consecutive plugin-manager failures are reported, 
   assert.equal(silentRep.findings.some((f) => f.rule === 'profile-pnpm-store-foreign'), true, 'profile plane must survive hostInstallRoot:false');
 });
 
+await checkAsync('host plane: failures older than the current runtime payload are downgraded as pre-repair history', async () => {
+  const base = path.join(tmp, 'host-stale');
+  const shim = path.join(base, 'shim');
+  const sHome = path.join(base, 'dsh');
+  write(path.join(shim, 'resources', 'app', 'dsh', 'package.json'), JSON.stringify({ name: '@deepseek-ai/dsh', version: '0.4.0-rc.1' }));
+  const payload = path.join(shim, 'resources', 'runtime', 'primary-runtime');
+  write(path.join(payload, 'dependencies', 'pnpm', 'bin', 'pnpm.mjs'), '// pnpm entry\n');
+  write(path.join(payload, 'dependencies', 'node', 'node_modules', 'README.txt'), 'node runtime\n');
+  write(path.join(payload, 'runtime.json'), JSON.stringify({ desktopVersion: '0.4.0-rc.1', platform: process.platform, arch: process.arch, node: '24.22.3', pnpm: '11.28.5', python: '3.12.14' }));
+  // payload 刚就位；失败日志都早于它 → 判为修复前历史，不能一直挂着 high
+  const readyAt = new Date('2026-02-01T00:00:00Z');
+  fs.utimesSync(payload, readyAt, readyAt);
+  const prof = path.join(sHome, 'profiles', 'desktop');
+  write(path.join(prof, 'package.json'), JSON.stringify({ name: 'desktop', dependencies: { 'x-plugin': '1.0.0' }, dsh: { profile: { bundles: [] } } }, null, 2));
+  fs.mkdirSync(path.join(prof, 'node_modules'), { recursive: true });
+  for (const [name, at] of [['operation-old1', '2026-01-01T00:00:00Z'], ['operation-old2', '2026-01-02T00:00:00Z']]) {
+    const opDir = path.join(prof, '.plugin-manager', 'logs', name);
+    write(path.join(opDir, 'pnpm.log'), "Error: Cannot find module 'X:\\runtime\\primary-runtime\\dependencies\\pnpm\\bin\\pnpm.mjs'\n    code: 'MODULE_NOT_FOUND'\n");
+    const t = new Date(at);
+    fs.utimesSync(opDir, t, t);
+  }
+  const svcS = createService({
+    config: { intervalMinutes: 0, watch: false, llm: { enabled: false } },
+    overrides: { dshHome: sHome, homeDir: path.join(base, 'user'), hostInstallRoot: shim, hostVersion: '0.4.0-rc.1' },
+    logger: silent,
+  });
+  const repS = await svcS.audit({ profile: 'active' });
+  const f = repS.findings.find((x) => x.rule === 'host-plugin-manager-failing');
+  assert.ok(f, `missing host-plugin-manager-failing; got ${repS.findings.map((x) => x.rule).join(',')}`);
+  assert.equal(f.severity, 'medium', 'streak older than the payload must not stay high');
+  assert.equal(f.evidence.stale, true);
+  assert.ok(String(f.title).includes('之前'), f.title);
+  assert.equal(repS.stats.host.managerFailStale, true);
+  assert.equal(repS.findings.some((x) => x.rule === 'host-runtime-payload-missing'), false, 'payload present must not be reported missing');
+});
+
 const failed = results.filter((r) => !r.ok);
 console.log(`\n${results.length - failed.length}/${results.length} passed. tmp=${tmp}`);
 if (failed.length === 0) {
