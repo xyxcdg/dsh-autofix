@@ -29,7 +29,7 @@
 
 | rule | 参数 | 作用 | 风险 |
 |---|---|---|---|
-| `disable-patch-row` | `{file, rowId}` | 在 profile / home / preset 的 cordis YAML 末尾追加 `- id: <rowId>\n  disabled: true`（保留原行与注释，回滚恢复原文件） | medium |
+| `disable-patch-row` | `{file, rowId}` | profile / home 补丁 YAML：在末尾追加 `- id: <rowId>\n  disabled: true` 覆盖行（保留原行与注释，回滚恢复原文件）；**预设 `agent.cordis.yml`**：改为在原行上就地插入 `disabled: true`（解析器要求每行带 `name`，追加的无 `name` 覆盖行会让整份预设 `read-failed`） | medium |
 | `remove-bundle-ref` | `{file, bundle}`（profile 的 package.json） | 从 `dsh.profile.bundles` 移除第三方故障插件；禁止移除 `@deepseek-ai/*` | medium |
 | `quarantine-skill` | `{file}`（SKILL.md） | 隔离清单损坏的技能（清单移出发现目录，原件入备份区） | medium |
 | `quarantine-preset` | `{file}`（preset.yml） | 隔离清单/YAML 损坏的 agent 预设，避免注册失败 | medium |

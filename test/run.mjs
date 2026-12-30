@@ -433,7 +433,13 @@ await checkAsync('auto() containment quarantines/disables/cleans agent-plane bre
   assert.ok(demoPatch.includes('id: patched-missing') && demoPatch.includes('disabled: true'));
   assert.ok(/disabled: true/.test(demoPatch));
   assert.ok(fs.readFileSync(path.join(home2, 'cordis.patch.yml'), 'utf8').includes('auto-disable broken row mcp-bad'));
-  assert.ok(fs.readFileSync(path.join(home2, '.agent-presets', 'goodpreset', 'agent.cordis.yml'), 'utf8').includes('auto-disable broken row tool-bad'));
+  // preset (agent.cordis.yml) rows MUST keep `name`: disable in place, never append a name-less override row
+  const goodPresetAfter = fs.readFileSync(path.join(home2, '.agent-presets', 'goodpreset', 'agent.cordis.yml'), 'utf8');
+  assert.equal(goodPresetAfter.includes('auto-disable broken row'), false, 'preset must not get an appended override snippet');
+  assert.equal((goodPresetAfter.match(/^- id: tool-bad/gm) || []).length, 1, 'no duplicate row may be appended');
+  assert.ok(goodPresetAfter.includes("- id: tool-bad\n  disabled: true\n  name: '@vendor/not-installed'"), goodPresetAfter);
+  assert.ok(goodPresetAfter.includes("name: '@vendor/not-installed'"), 'original name must be preserved');
+  for (const blk of goodPresetAfter.split(/^- id: /m).slice(1)) assert.ok(blk.includes('name:'), `every preset row must still carry a name: ${blk}`);
   // post-conditions via fresh audit
   const after = await svc2.audit({ profile: 'active' });
   const residual = new Set(after.findings.map((f) => f.rule));
@@ -1175,6 +1181,35 @@ await checkAsync('host plane: failures older than the current runtime payload ar
   assert.ok(String(f.title).includes('之前'), f.title);
   assert.equal(repS.stats.host.managerFailStale, true);
   assert.equal(repS.findings.some((x) => x.rule === 'host-runtime-payload-missing'), false, 'payload present must not be reported missing');
+});
+
+await checkAsync('preset disable-patch-row patches in place (keeps name, idempotent, rollback-safe)', async () => {
+  const em = await import('../lib/executors.js');
+  const base = path.join(tmp, 'preset-guard');
+  const presetFile = path.join(base, '.agent-presets', 'demo', 'agent.cordis.yml');
+  const yaml = ['# keep this comment', '- id: tool-ok', "  name: '@deepseek-ai/dsh-tool-fs'", '- id: tool-ralph', "  name: '@deepseek-ai/dsh-tool-ralph'", '  config:', '    a: 1', ''].join('\n');
+  write(presetFile, yaml);
+  const act = { rule: 'disable-patch-row', params: { file: presetFile, rowId: 'tool-ralph' } };
+  assert.equal(em.preflightAction(act, svc2.env).ok, true);
+  const r1 = em.performAction(act, svc2.env);
+  assert.equal(r1.ok, true, JSON.stringify(r1));
+  const out1 = fs.readFileSync(presetFile, 'utf8');
+  assert.ok(out1.includes('# keep this comment'), 'comment kept');
+  assert.ok(out1.includes("- id: tool-ralph\n  disabled: true\n  name: '@deepseek-ai/dsh-tool-ralph'\n  config:\n    a: 1"), out1);
+  assert.equal(out1.includes('auto-disable broken row'), false);
+  assert.equal((out1.match(/^- id: /gm) || []).length, 2, 'no row added or removed');
+  assert.equal(em.verifyAction(act, svc2.env).ok, true, JSON.stringify(em.verifyAction(act, svc2.env)));
+  assert.equal(em.performAction(act, svc2.env).ok, true, 'second run is a no-op');
+  assert.equal(fs.readFileSync(presetFile, 'utf8'), out1, 'idempotent');
+  assert.equal(em.preflightAction(act, svc2.env).noop === true || em.preflightAction(act, svc2.env).ok === true, true);
+  // profile patch keeps the append semantics
+  const patchFile = path.join(base, 'cordis.patch.yml');
+  write(patchFile, '- insert:\n    - id: row-x\n      name: foo\n');
+  const patchAct = { rule: 'disable-patch-row', params: { file: patchFile, rowId: 'row-x' } };
+  assert.equal(em.performAction(patchAct, svc2.env).ok, true);
+  const outPatch = fs.readFileSync(patchFile, 'utf8');
+  assert.ok(outPatch.includes('auto-disable broken row row-x'), 'patch append path unchanged');
+  assert.equal(em.verifyAction(patchAct, svc2.env).ok, true);
 });
 
 const failed = results.filter((r) => !r.ok);
