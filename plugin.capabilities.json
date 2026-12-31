@@ -2,9 +2,9 @@
   "schema": "lpcf/1",
   "id": "@local/dsh-autofix",
   "name": "dsh-autofix 自愈插件（LLM 驱动审查）",
-  "version": "1.8.0",
+  "version": "1.9.0",
   "layer": "host",
-  "summary": "纯后端 LLM 驱动审查的 DSH 自愈插件：审查 → 分析 → 确认 → 执行 → 复核 → 回滚；覆盖 agent 平面、宿主安装树与任务运行期故障，带 token/调用预算硬闸、证据哈希缓存、失败退避、周期与文件变更自动触发。",
+  "summary": "纯后端 LLM 驱动审查的 DSH 自愈插件：审查 → 分析 → 确认 → 执行 → 复核 → 回滚；覆盖 agent 平面、宿主安装树与任务运行期故障，带 token/调用预算硬闸、证据哈希缓存、失败退避、周期与文件变更自动触发。；v1.9 新增只读执行前预览（unified diff），不写盘、不改计划状态、不调用 LLM。",
   "entry": {
     "host": "./index.js"
   },
@@ -12,6 +12,7 @@
     "tools": [
       "autofix_audit",
       "autofix_plan",
+      "autofix_preview",
       "autofix_confirm",
       "autofix_execute",
       "autofix_rollback",
@@ -22,6 +23,7 @@
       "/dsh-autofix/api/status",
       "/dsh-autofix/api/audit",
       "/dsh-autofix/api/plan",
+      "/dsh-autofix/api/preview",
       "/dsh-autofix/api/confirm",
       "/dsh-autofix/api/execute",
       "/dsh-autofix/api/rollback",
@@ -31,6 +33,7 @@
     "actions": [
       "audit",
       "plan",
+      "preview",
       "confirm",
       "execute",
       "rollback",
@@ -53,6 +56,14 @@
       "tools": [
         "autofix_plan",
         "autofix_confirm"
+      ]
+    },
+    {
+      "id": "plan-preview",
+      "title": "只读执行前预览：按当前磁盘在内存模拟每个计划动作的落盘结果，返回 unified diff、变更字节/行数、结构变更说明与截断标记；不写盘、不备份、不改计划/状态、不调用 LLM",
+      "status": "stable",
+      "tools": [
+        "autofix_preview"
       ]
     },
     {
@@ -112,7 +123,8 @@
   ],
   "selftest": [
     "node test/watch-fix.mjs",
-    "node --check index.js"
+    "node --check index.js",
+    "node test/preview.mjs"
   ],
   "depends": {
     "runtime": [
@@ -123,7 +135,7 @@
       "js-yaml / semver（宿主运行时提供，缺失时对应检查降级）"
     ]
   },
-  "degrade": "apply() 顶层 try/catch，service 初始化失败只告警返回；工具/路由各自 resilientMount，失败只降级；LLM 调用失败（离线/超时/非 JSON）记 llm.ok=false，机械与运行期 findings 照常产出；凭据/额度错误不重试并按连续失败指数退避（持久化 state.json）；调用数或 token 超预算只跳过 LLM，机械规则/确定性止损/告警照常；宿主库或安装根不可定位时记 libWarnings 并降级对应检查；执行前备份、验证失败自动还原，回滚遇外部改动报 conflict（force:true 才覆盖）。",
+  "degrade": "apply() 顶层 try/catch，service 初始化失败只告警返回；工具/路由各自 resilientMount，失败只降级；LLM 调用失败（离线/超时/非 JSON）记 llm.ok=false，机械与运行期 findings 照常产出；凭据/额度错误不重试并按连续失败指数退避（持久化 state.json）；调用数或 token 超预算只跳过 LLM，机械规则/确定性止损/告警照常；宿主库或安装根不可定位时记 libWarnings 并降级对应检查；执行前备份、验证失败自动还原，回滚遇外部改动报 conflict（force:true 才覆盖）。 预览层只读：单个动作不可预览（文件缺失/超限/未知规则/模拟失败）时该动作标 previewable:false 并给出原因，其余动作照常出预览；diff 受单动作与总字符预算硬截断。",
   "docs": [
     "README.md"
   ]

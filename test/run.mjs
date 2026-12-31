@@ -269,9 +269,9 @@ await checkAsync('auto pipeline: low auto-confirmed with autoConfirmLow, execute
   for (const [k, v] of snap1) assert.equal(snap2.get(k), v, `auto(execute:false) modified ${k}`);
 });
 
-await checkAsync('tools register 6 definitions and audit tool returns JSON string', async () => {
+await checkAsync('tools register 7 definitions and audit tool returns JSON string', async () => {
   const defs = toolDefinitions(svc);
-  assert.deepEqual(defs.map((d) => d.name), ['autofix_audit', 'autofix_plan', 'autofix_confirm', 'autofix_execute', 'autofix_rollback', 'autofix_status']);
+  assert.deepEqual(defs.map((d) => d.name), ['autofix_audit', 'autofix_plan', 'autofix_preview', 'autofix_confirm', 'autofix_execute', 'autofix_rollback', 'autofix_status']);
   for (const d of defs) { assert.equal(typeof d.execute, 'function'); assert.equal(d.parameters.additionalProperties, false); assert.equal(d.output.schema.type, 'string'); }
   const out = await defs.find((d) => d.name === 'autofix_status').execute({ limit: 2 });
   assert.equal(typeof out, 'string');

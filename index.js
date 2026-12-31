@@ -1,6 +1,6 @@
 /**
  * dsh-autofix — DSH 纯后端自动修复插件入口。
- * 只注册宿主侧能力：6 个工具 + /dsh-autofix HTTP API + 周期/文件变更驱动的自动修复。
+ * 只注册宿主侧能力：7 个工具 + /dsh-autofix HTTP API + 周期/文件变更驱动的自动修复。
  * 没有 client 半，不注册任何前端 slot。
  */
 import fs from 'node:fs';
@@ -11,10 +11,10 @@ import { createRuntimeGuard, analyzeRuntimeEvents, runtimeAuditDelayMs } from '.
 import { watchAuditDelayMs } from './lib/runtime-guard.js';
 import { toolDefinitions } from './lib/tools.js';
 import { createHandler } from './lib/http.js';
-import { isVolatileWatchName } from './lib/util.js';
+import { PLUGIN_VERSION, isVolatileWatchName } from './lib/util.js';
 
 export const name = 'dsh-autofix';
-export const VERSION = '1.8.0';
+export const VERSION = PLUGIN_VERSION;
 
 function resilientMount(ctx, kind, build) {
   const warn = (tag, e) => { try { console.warn(`[dsh-autofix] [${kind}] ${tag}: ${String((e && e.message) || e)}`); } catch { /* ignore */ } };
@@ -48,7 +48,7 @@ export function apply(ctx, config = {}) {
     for (const def of toolDefinitions(service)) {
       scope.effect(() => scope.tools.register(def));
     }
-    service.log('info', 'tools registered: autofix_audit/plan/confirm/execute/rollback/status');
+    service.log('info', 'tools registered: autofix_audit/plan/preview/confirm/execute/rollback/status');
   });
 
   // 2) Backend HTTP API
