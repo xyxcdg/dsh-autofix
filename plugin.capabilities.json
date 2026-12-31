@@ -1,0 +1,130 @@
+{
+  "schema": "lpcf/1",
+  "id": "@local/dsh-autofix",
+  "name": "dsh-autofix 自愈插件（LLM 驱动审查）",
+  "version": "1.8.0",
+  "layer": "host",
+  "summary": "纯后端 LLM 驱动审查的 DSH 自愈插件：审查 → 分析 → 确认 → 执行 → 复核 → 回滚；覆盖 agent 平面、宿主安装树与任务运行期故障，带 token/调用预算硬闸、证据哈希缓存、失败退避、周期与文件变更自动触发。",
+  "entry": {
+    "host": "./index.js"
+  },
+  "provides": {
+    "tools": [
+      "autofix_audit",
+      "autofix_plan",
+      "autofix_confirm",
+      "autofix_execute",
+      "autofix_rollback",
+      "autofix_status"
+    ],
+    "routes": [
+      "/dsh-autofix",
+      "/dsh-autofix/api/status",
+      "/dsh-autofix/api/audit",
+      "/dsh-autofix/api/plan",
+      "/dsh-autofix/api/confirm",
+      "/dsh-autofix/api/execute",
+      "/dsh-autofix/api/rollback",
+      "/dsh-autofix/api/auto"
+    ],
+    "panels": [],
+    "actions": [
+      "audit",
+      "plan",
+      "confirm",
+      "execute",
+      "rollback",
+      "auto"
+    ]
+  },
+  "capabilities": [
+    {
+      "id": "llm-review",
+      "title": "三源合并审查 findings：机械扫描证据 + agent 默认 LLM 语义审查 + 运行期事件；证据密钥脱敏、按块哈希增量缓存",
+      "status": "stable",
+      "tools": [
+        "autofix_audit"
+      ]
+    },
+    {
+      "id": "plan-confirm",
+      "title": "风险分级修复计划与逐项 approve/reject；low 与策略项自动确认，语义文件/整文件重写坚持显式确认",
+      "status": "stable",
+      "tools": [
+        "autofix_plan",
+        "autofix_confirm"
+      ]
+    },
+    {
+      "id": "execute-rollback",
+      "title": "执行前按磁盘重校验 → 备份到 backups/<planId> → 原子写 → 写后验证（失败自动还原）；回滚检测冲突，force 才覆盖",
+      "status": "stable",
+      "tools": [
+        "autofix_execute",
+        "autofix_rollback"
+      ]
+    },
+    {
+      "id": "runtime-guard",
+      "title": "运行期哨兵：订阅 agent/error、api-session/error、request-error、compaction/summary-error、tools/result 错误、subagent/end 失败，聚合节流触发自动审计",
+      "status": "stable",
+      "tools": [
+        "autofix_audit",
+        "autofix_status"
+      ]
+    },
+    {
+      "id": "auto-watch",
+      "title": "周期定时 + 文件监听自动修复：watch 节流合并、90s 自写回声忽略、执行/回滚后仅机械复核",
+      "status": "stable",
+      "tools": [
+        "autofix_status"
+      ]
+    },
+    {
+      "id": "budget-cache",
+      "title": "LLM 调用与真实 token 预算硬闸（时/日）、证据哈希缓存（150 分钟）、失败分类退避与状态暴露",
+      "status": "stable",
+      "tools": [
+        "autofix_status"
+      ]
+    },
+    {
+      "id": "agent-repair",
+      "title": "agent-repair 文本编辑原语（edits/content）覆盖 prompt/soul/记忆/技能/预设/profiles/AGENTS 等，凭据与二进制拒改，越权拒绝、可回滚",
+      "status": "stable",
+      "tools": [
+        "autofix_plan",
+        "autofix_execute",
+        "autofix_rollback"
+      ]
+    },
+    {
+      "id": "host-repair",
+      "title": "宿主安装树修复：runtime payload 缺失用 junction 修复、插件管理操作日志失败归因与回滚",
+      "status": "stable",
+      "tools": [
+        "autofix_audit",
+        "autofix_execute",
+        "autofix_rollback"
+      ]
+    }
+  ],
+  "selftest": [
+    "node test/watch-fix.mjs",
+    "node --check index.js"
+  ],
+  "depends": {
+    "runtime": [
+      "node >= 20"
+    ],
+    "external": [
+      "宿主 ctx.llm.stream 与 agentDefaultModel.currentSelection()（LLM 审查；离线时自动降级为仅机械/运行期发现）",
+      "js-yaml / semver（宿主运行时提供，缺失时对应检查降级）"
+    ]
+  },
+  "degrade": "apply() 顶层 try/catch，service 初始化失败只告警返回；工具/路由各自 resilientMount，失败只降级；LLM 调用失败（离线/超时/非 JSON）记 llm.ok=false，机械与运行期 findings 照常产出；凭据/额度错误不重试并按连续失败指数退避（持久化 state.json）；调用数或 token 超预算只跳过 LLM，机械规则/确定性止损/告警照常；宿主库或安装根不可定位时记 libWarnings 并降级对应检查；执行前备份、验证失败自动还原，回滚遇外部改动报 conflict（force:true 才覆盖）。",
+  "docs": [
+    "README.md"
+  ]
+}
