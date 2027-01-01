@@ -143,6 +143,8 @@ await checkAsync('plan turns findings into risk-ranked actions', async () => {
   planId = r.plan.planId; planObj = r.plan;
   const rules = planObj.actions.map((a) => a.rule);
   assert.ok(rules.includes('strip-bom') && rules.includes('dedupe-bundles') && rules.includes('remove-bundle-ref') && rules.includes('restore-json-from-backup') && rules.includes('restore-patch-from-backup'));
+  // 宿主升级后 engines.dsh 不符：修法必须是「登记当前宿主版本的兼容豁免」，不是把插件从 bundles 移除
+  assert.ok(rules.includes('add-compat-exemption'), 'engine-mismatch should offer add-compat-exemption');
   assert.ok(planObj.actions.every((a) => a.risk === 'low' || a.risk === 'medium'));
   assert.equal(planObj.status, 'awaiting_confirmation');
   // strip-bom 排在结构变更之前
@@ -176,6 +178,8 @@ await checkAsync('confirm low only + execute: low-risk actions succeed, medium s
   assert.equal(pkg.dsh.profile.bundles.length, 6);
   assert.equal(pkg.name, 'fixture-profile');
   assert.ok(pkg.dsh.profile.bundles.includes('@vendor/missing'), 'medium actions must not run without confirmation');
+  const compatAfterLow = JSON.parse(fs.readFileSync(compatFixture, 'utf8'));
+  assert.ok(Array.isArray(compatAfterLow['@vendor/old@1.2.0']) && compatAfterLow['@vendor/old@1.2.0'].includes(hostVer), 'add-compat-exemption must persist current host version');
   // demo package.json 带 BOM 的情形：此处原文件无 BOM，所以不测 strip；badprof 仍坏
   assert.throws(() => JSON.parse(fs.readFileSync(path.join(badprof, 'package.json'), 'utf8')));
 });
@@ -183,7 +187,7 @@ await checkAsync('confirm low only + execute: low-risk actions succeed, medium s
 let midPlan;
 await checkAsync('confirm medium actions; dryRun reports would_apply without writing', async () => {
   const midIds = planObj.actions.filter((a) => a.rule === 'remove-bundle-ref' && a.params && a.params.file === path.join(demo, 'package.json')).map((a) => a.id);
-  assert.ok(midIds.length >= 3, `expected demo remove-bundle-ref actions, got ${midIds.length}`);
+  assert.ok(midIds.length >= 2, `expected demo remove-bundle-ref actions (missing/brokenentry), got ${midIds.length}`);
   // 上面仅挑选 demo 的 remove-bundle-ref（针对 demo/package.json）用于本轮
   midPlan = midIds;
   const c = await svc.confirm(planId, { approve: midIds, by: 'test' });
@@ -200,7 +204,7 @@ await checkAsync('real execute applies medium removals; packages remain on disk'
   const ex = await svc.execute(planId, {});
   assert.equal(ex.ok, true);
   const pkg = JSON.parse(fs.readFileSync(path.join(demo, 'package.json'), 'utf8'));
-  assert.deepEqual(pkg.dsh.profile.bundles, ['@vendor/good', '@vendor/dup', '@vendor/exempt']);
+  assert.deepEqual(pkg.dsh.profile.bundles, ['@vendor/good', '@vendor/old', '@vendor/dup', '@vendor/exempt']);
   assert.ok(fs.existsSync(path.join(demo, 'node_modules', '@vendor', 'old', 'package.json')), 'package dir kept');
   assert.ok(fs.existsSync(path.join(demo, 'node_modules', '@vendor', 'brokenentry', 'package.json')));
   // 其余 profile 的损坏项本轮未确认，仍未动

@@ -1,6 +1,6 @@
 - insert:
     - id: dsh-autofix
-      name: 'dsh-autofix'
+      name: '@local/dsh-autofix'
       config:
         intervalMinutes: 120
         autoConfirmLow: true

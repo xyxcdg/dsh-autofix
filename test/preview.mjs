@@ -82,8 +82,8 @@ const svcMeta = createService({
 });
 
 // 1) 版本 / 清单 / 工具 / 路由 / 能力数量一致
-check('manifest: version 1.9.0 + 7 tools / 9 routes / 9 capabilities match code', () => {
-  assert.equal(PACKAGE_JSON.version, '1.9.0');
+check('manifest: version 1.10.0 + 7 tools / 9 routes / 9 capabilities match code', () => {
+  assert.equal(PACKAGE_JSON.version, '1.10.0');
   assert.equal(MANIFEST.version, PACKAGE_JSON.version);
   assert.equal(VERSION, PACKAGE_JSON.version);
   assert.equal(svcMeta.status().plugin.version, PACKAGE_JSON.version);
@@ -172,6 +172,19 @@ check('json rules (dedupe/remove-bundle/prune-compat) preview matches actual wri
   assert.equal(p3.after.sha256, sha(Buffer.from(JSON.stringify({ '@vendor/exempt@0.9.0': ['1.0.0'], '@vendor/keep@1.0.0': ['1.0.0'] }, null, 2) + '\n')));
   assert.equal(performAction(a3, {}).ok, true); assert.equal(shaFile(f3), p3.after.sha256);
   assert.equal(previewAction(a3, {}).noop, true);
+  // v1.10 add-compat-exemption：补当前宿主版本 → 预览到落盘逐字节一致；第二次为 noop
+  const a4 = { id: 'j4', rule: 'add-compat-exemption', params: { file: f3, key: '@vendor/old@1.2.0', version: '1.0.0' } };
+  const p4 = previewAction(a4, {});
+  assert.equal(p4.previewable, true); assert.equal(p4.kind, 'json'); assert.equal(p4.noop, false);
+  assert.equal(performAction(a4, {}).ok, true); assert.equal(shaFile(f3), p4.after.sha256);
+  assert.deepEqual(JSON.parse(fs.readFileSync(f3, 'utf8'))['@vendor/old@1.2.0'], ['1.0.0']);
+  assert.equal(previewAction(a4, {}).noop, true);
+  // compatibility.json 不存在：预览新建，落盘哈希一致
+  const f4 = path.join(d, 'compat', 'new-compat.json');
+  const a5 = { id: 'j5', rule: 'add-compat-exemption', params: { file: f4, key: 'x@1.0.0', version: '2.0.0' } };
+  const p5 = previewAction(a5, {});
+  assert.equal(p5.previewable, true); assert.equal(p5.noop, false);
+  assert.equal(performAction(a5, {}).ok, true); assert.equal(shaFile(f4), p5.after.sha256);
 });
 
 // 5) disable-patch-row（补丁末尾覆盖行 / 预设就地 disabled）
@@ -490,5 +503,4 @@ if (failed.length === 0) {
   try { fs.rmSync(tmp, { recursive: true, force: true }); } catch { /* ignore */ }
 }
 process.exit(failed.length === 0 ? 0 : 1);
-
 

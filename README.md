@@ -1,4 +1,4 @@
-# dsh-autofix v1.9.0
+# dsh-autofix v1.10.0
 
 **dsh-autofix** — 纯后端、**LLM 驱动审查**的 DeepSeek Harness 自愈插件：**审查 → 分析 → 确认 → 执行 → 复核 → 回滚**。没有前端界面、没有 client 半，只有 7 个宿主工具、`/dsh-autofix` HTTP API（沿用旧路径保证兼容）、后台周期任务与文件变更监听。
 
@@ -23,7 +23,7 @@
 | 审查 | `autofix_audit` / `POST /api/audit` | 采集证据（profile、第三方 bundle、cordis.patch.yml、home 补丁、MCP、agent 预设、技能库、JSON 配置、状态文件）→ 机械证据扫描 → 调 agent 默认 LLM 语义审查 → 合并、排序、生成 `auditId` 与完整报告 |
 | 分析 | `autofix_plan` / `POST /api/plan` | 把 finding 的 `repair` 变成动作：规则、风险（low/medium）、来源（llm/mechanical）、是否可策略确认、目标与参数；生成待确认计划 `planId`。同一批待办自动复用未完成计划，避免 watcher 触发时刷重复计划 |
 | 预览（v1.9，只读） | `autofix_preview` / `POST /api/preview` | 在 confirm/execute 之前查看每个动作会怎样改文件：内存模拟 after 状态并生成 unified diff、字节/行数与结构变更摘要。不写盘、不备份、不改计划/状态、不调 LLM；`maxChars` 总预算 + 单动作预算截断并标 `diffTruncated` |
-| 确认 | `autofix_confirm` / `POST /api/confirm` | 逐项 `approve`/`reject`。未确认的动作不执行。机械的 `low` 与确定性止损项可按策略自动确认；**LLM 提出的修复默认走策略自动确认**（`llm.autoConfirm:true` 且 `confidence ≥ minConfidence` → 自动确认执行；把 `llm.autoConfirm` 设 false 可回到逐条确认）；`engines.dsh` 不符这类"软风险"始终需显式确认。**agent-repair 自动确认硬护栏**：仅配置文件（.yml/.yaml/.json）的 1~3 条小 edits（≤4000 字符）可自动确认，prompt-inject/soul/记忆/技能/预设等语义文件与整文件 `content` 重写必须显式确认 |
+| 确认 | `autofix_confirm` / `POST /api/confirm` | 逐项 `approve`/`reject`。未确认的动作不执行。机械的 `low` 与确定性止损项可按策略自动确认；**LLM 提出的修复默认走策略自动确认**（`llm.autoConfirm:true` 且 `confidence ≥ minConfidence` → 自动确认执行；把 `llm.autoConfirm` 设 false 可回到逐条确认）；`engines.dsh` 不符的 `engine-mismatch` 走 `add-compat-exemption`（low、policyConfirmable，等价 `dsh plugin allow-version`）—— 默认 autoConfirmLow 下自动登记当前宿主版本的兼容豁免，让被启动期兼容闸跳过的 bundle 重新加载（写前备份、可回滚）。**agent-repair 自动确认硬护栏**：仅配置文件（.yml/.yaml/.json）的 1~3 条小 edits（≤4000 字符）可自动确认，prompt-inject/soul/记忆/技能/预设等语义文件与整文件 `content` 重写必须显式确认 |
 | 执行 | `autofix_execute` / `POST /api/execute` | 只跑已确认且未完成动作：执行前按当前磁盘重新校验 → 备份原文件到 `DSH_HOME/dsh-autofix/backups/<planId>/` → 原子写入 → 写后验证；验证失败自动还原该动作；最后重跑审查给出残余问题。`dryRun:true` 只预演不写盘 |
 | 回滚 | `autofix_rollback` / `POST /api/rollback` | 按执行时备份倒序恢复并校验 SHA256 / 符号链接目标；执行后文件又被改过则报 `conflict`，`force:true` 才覆盖。损坏技能/预设清单、悬空 junction、追加的补丁行都能原字节回滚 |
 
@@ -40,6 +40,7 @@
 | `restore-patch-from-backup` | `{file, backup}` | 同上，针对 YAML 补丁 | medium |
 | `strip-bom` | `{file}` | 去掉 UTF-8 BOM（仅当去 BOM 后合法） | low |
 | `dedupe-bundles` | `{file}`（profile 的 package.json） | bundles 保序去重 | low |
+| `add-compat-exemption` | `{file, key, version}`（profile 的 compatibility.json） | **v1.10**：把当前宿主版本加入 `key`（`包名@版本`）的兼容豁免清单（等价 `dsh plugin allow-version`）。宿主升级后 `engines.dsh` 不含新版本 → bundle 被启动期兼容闸整包跳过（面板显示「未运行」）；旧行为只建议 `remove-bundle-ref` 把插件停掉，现在改为登记豁免（low、policyConfirmable，可自动确认；写前备份、可回滚；宿主重启/重载后生效） | low |
 | `agent-repair` | `{file, edits:[{find,replace}]}` 或 `{file, content}` | **LLM 代理修复（v1.5）**：对整个 agent 及其相关文件做任意文本编辑（prompt-inject.md、soul、memories、skills、.agent-presets、profiles、cordis.patch.yml、AGENTS.md/CLAUDE.md、plugins、~/.agents）；edits 的 find 须唯一命中；改 JSON/YAML 后仍须可解析 | medium |
 | `attach-runtime-payload` | `{link, source}` | **v1.8**：给安装树补建 runtime payload 目录联接（不复制 250MB+）；preflight 校验源目录含 pnpm 入口与 node 目录、目标尚不存在；验证通过联接能读到 pnpm.mjs 与 node；回滚删除联接 | low |
 
@@ -65,7 +66,7 @@ v1.5 起，此类语义修复（模型路由/窗口参数/上下文压缩策略�
 ```yaml
 - insert:
     - id: dsh-autofix
-      name: 'dsh-autofix'
+      name: '@local/dsh-autofix'
       config:
         intervalMinutes: 120           # 周期审查（分钟）；无变化时靠缓存免调用，变化由 watch 即时触发，0 关闭周期
         autoConfirmLow: true           # 机械 low 风险自动确认并执行
@@ -153,6 +154,7 @@ HTTP（9 条）：`GET /dsh-autofix/api/status`；`POST /dsh-autofix/api/{audit,
 - 语法检查：`npm run check`（等价逐文件 `node --check`）。
 - 隔离夹具测试：`ELECTRON_RUN_AS_NODE=1 "<DeepSeek Harness.exe>" test/run.mjs` —— 当前 **31/31 通过**（v1.9 仅把工具枚举断言由 6 个更新为 7 个，新增 autofix_preview；v1.6.0 新增：网关错误文本分类且不重试、失败退避持久化与状态暴露、预算快照/最早重试时间、运行期审计节流、reject-only 确认语义、陈旧计划过期；v1.5.0 新增省 token 断言：证据 24k 硬上限、重启后磁盘缓存命中零调用、变化块增量证据显著小于全量、真实 token 预算闸生效；v1.5 新增 agent-repair：整个 agent 范围的 LLM 代理修复、改前校验/改后执行/回滚、非法 edits 拒斥；v1.4 新增使用量跨重试累加、LLM 预算闸超限跳过但机械 findings 保留、默认边界断言）：机械/agent 平面、自动止损与回滚（含 Windows junction）、LLM 证据脱敏与发现合并、越权修复拒绝、LLM 修复确认边界（autoConfirm false/true）、LLM 失败降级、`createHostLlmCaller` 走 `agentDefaultModel` + `ctx.llm.stream`；v1.3 新增运行期聚合与健康分、宿主事件哨兵（agent/error、request-error waterfall 必须调用 next()、compaction 错误、tools/result 错误、忽略 autofix_* 防递归）、prompt-inject/soul/AGENTS/旧插件证据、真实 import 冒烟抓出 `does-not-exist.js` 断链。
 - v1.9 只读预览自测：`node test/preview.mjs`（也可 `ELECTRON_RUN_AS_NODE=1 "<DeepSeek Harness.exe>" test/preview.mjs`）—— 当前 **13/13 通过**：版本/清单一致性（1.9.0、7 工具/9 路由/9 capabilities）、unified diff 纯函数、14 条规则的预览与 `performAction` 真实落盘逐字节一致（strip-bom / dedupe-bundles / remove-bundle-ref / prune-compat-exemption / disable-patch-row 补丁与预设 / agent-repair / 三种 restore / quarantine / 三条链接规则）、不可预览降级、字符/行数预算截断、service/工具/HTTP 三层只读（state/计划/文件哈希前后一致）及执行后与预览 after SHA256 对齐、生产数据哈希前后一致；全程只用 `os.tmpdir()` 夹具并清空相关 env。
+- v1.10 兼容豁免自愈：`engine-mismatch` 的修复由「remove-bundle-ref（停用插件）」改为 `add-compat-exemption`（给 compatibility.json 的 `name@version` 追加当前宿主版本，low + policyConfirmable，autoConfirmLow 下可自动确认；写前备份、可回滚，宿主重载后生效）；同时修正 cordis.patch.yml 的注入行名 —— bundle 内注入行必须写包名 `@local/dsh-autofix`，旧写法 `dsh-autofix` 在宿主 0.4.1-alpha.2 的解析表里查不到 → autofix 自身被跳过（工具面缺 `autofix_*`、HTTP 路由 404、状态不再更新）。本次即用这条规则修好 dsh-infinite-gen-5@1.7.0 在 0.4.1-alpha.2 下被跳过的问题（补 alpha.2 豁免）。
 - 回滚：v1.9.0 修改的既有文件（package.json、plugin.capabilities.json、README.md、index.js、lib/util.js、lib/service.js、lib/tools.js、lib/http.js、lib/executors.js、test/run.mjs）均留有同名 `.bak-lpcf-r4-20261231` 原件备份；复制回原名即可回到 v1.8.0（新增的 lib/preview.js、test/preview.mjs 可直接删除）。
 - 真实环境实测（v1.2）：宿主 `0.3.0-rc.4`，`autofix_audit` 调 agent 默认模型 `deepseek-account/deepseek-flash`，约 39s 返回 6 条 LLM findings（含上下文窗口/熔断转移/预设冲突等语义问题）+ 6 条机械证据；LLM 提出的越权修复被校验层拒绝，合法修复进入计划等待确认。
 

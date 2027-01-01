@@ -2,7 +2,7 @@
   "schema": "lpcf/1",
   "id": "@local/dsh-autofix",
   "name": "dsh-autofix 自愈插件（LLM 驱动审查）",
-  "version": "1.9.0",
+  "version": "1.10.0",
   "layer": "host",
   "summary": "纯后端 LLM 驱动审查的 DSH 自愈插件：审查 → 分析 → 确认 → 执行 → 复核 → 回滚；覆盖 agent 平面、宿主安装树与任务运行期故障，带 token/调用预算硬闸、证据哈希缓存、失败退避、周期与文件变更自动触发。；v1.9 新增只读执行前预览（unified diff），不写盘、不改计划状态、不调用 LLM。",
   "entry": {
